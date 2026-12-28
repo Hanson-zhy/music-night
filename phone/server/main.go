@@ -10,6 +10,7 @@ package main
 // sends a signed request to the phone.
 
 import (
+	"context"
 	"crypto/md5"
 	"crypto/subtle"
 	"encoding/json"
@@ -192,15 +193,26 @@ func buildSignedRequest(req resolveRequest, creds credentials) (string, map[stri
 	return fullURL, headers, nil
 }
 
+func probeCurl(path string) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, path, "--version")
+	cmd.Env = os.Environ()
+	out, err := cmd.Output()
+	return err == nil && strings.Contains(strings.ToLower(string(out)), "curl")
+}
+
 func curlInvocation() (string, []string, error) {
 	type candidate struct {
 		path    string
 		bundled bool
 	}
+	// Prefer a working curl that is already on the phone. The module's
+	// bundled curl + libraries are only the fallback.
 	cands := []candidate{
-		{"/system/bin/curl", true},
-		{bundledCurl, true},
-		{fallbackCurl, false},
+		{fallbackCurl, false}, // /data/adb/ksu/bin/curl (existing phone curl)
+		{"/system/bin/curl", false},
+		{bundledCurl, true}, // module's own curl
 	}
 	if override := strings.TrimSpace(os.Getenv("KUGOU_CURL")); override != "" {
 		cands = append([]candidate{{override, strings.HasPrefix(override, moduleDir)}}, cands...)
@@ -208,6 +220,9 @@ func curlInvocation() (string, []string, error) {
 	for _, c := range cands {
 		st, err := os.Stat(c.path)
 		if err != nil || st.IsDir() || st.Mode().Perm()&0111 == 0 {
+			continue
+		}
+		if !probeCurl(c.path) {
 			continue
 		}
 		env := os.Environ()
@@ -220,7 +235,7 @@ func curlInvocation() (string, []string, error) {
 		}
 		return c.path, env, nil
 	}
-	return "", nil, fmt.Errorf("no usable curl (looked for /system/bin/curl, %s, %s)", bundledCurl, fallbackCurl)
+	return "", nil, fmt.Errorf("no working curl (tried %s, /system/bin/curl, %s)", fallbackCurl, bundledCurl)
 }
 
 func runCurl(fullURL string, headers map[string]string) ([]byte, error) {

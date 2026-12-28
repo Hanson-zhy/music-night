@@ -132,7 +132,7 @@ curl -s "http://<phone>:8790/health?key=<authKey>"
 手机端依赖：
 
 - 酷狗概念版已登录，App 的 `shared_prefs` 里有 token/mid/dfid
-- 模块已内置 curl 与依赖库；无需额外安装 curl。`/system/bin/curl` 在重启/重挂模块后生效；Go 服务在它生效前会直接用模块内 `bin/curl`
+- 模块已内置 curl 与依赖库；无需额外安装 curl。`/system/bin/curl` 在重启/重挂模块后生效；Go 服务会先探测 `/data/adb/ksu/bin/curl`、`/system/bin/curl`（能执行 `--version` 就复用）；都不可用才用模块内 `bin/curl`
 - 服务器与手机网络互通（推荐 Tailscale，也支持局域网、其他 VPN/组网或端口转发）
 
 ### 5. 启动服务器服务
