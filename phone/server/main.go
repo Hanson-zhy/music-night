@@ -32,7 +32,15 @@ const (
 	tokenFile   = "/data/data/com.kugou.android.lite/shared_prefs/token_uid.xml"
 	settingFile = "/data/data/com.kugou.android.lite/shared_prefs/setting.xml"
 	prefsFile   = "/data/data/com.kugou.android.lite/shared_prefs/com.kugou.android.lite_preferences.xml"
-	curlPath    = "/data/adb/ksu/bin/curl"
+
+	// The module bundles curl + its shared libraries and a CA bundle, so the
+	// phone no longer needs another app's curl. After a reboot the module also
+	// overlays /system/bin/curl (served by the wrapper in system/bin).
+	moduleDir    = "/data/adb/modules/kugou-egress"
+	bundledCurl  = moduleDir + "/bin/curl"
+	bundledLib   = moduleDir + "/lib"
+	bundledCert  = moduleDir + "/etc/cert.pem"
+	fallbackCurl = "/data/adb/ksu/bin/curl"
 
 	liteAppID       = "3116"
 	liteSignSalt    = "185672dd44712f60bb1736df5a377e82"
@@ -184,13 +192,50 @@ func buildSignedRequest(req resolveRequest, creds credentials) (string, map[stri
 	return fullURL, headers, nil
 }
 
+func curlInvocation() (string, []string, error) {
+	type candidate struct {
+		path    string
+		bundled bool
+	}
+	cands := []candidate{
+		{"/system/bin/curl", true},
+		{bundledCurl, true},
+		{fallbackCurl, false},
+	}
+	if override := strings.TrimSpace(os.Getenv("KUGOU_CURL")); override != "" {
+		cands = append([]candidate{{override, strings.HasPrefix(override, moduleDir)}}, cands...)
+	}
+	for _, c := range cands {
+		st, err := os.Stat(c.path)
+		if err != nil || st.IsDir() || st.Mode().Perm()&0111 == 0 {
+			continue
+		}
+		env := os.Environ()
+		if c.bundled {
+			env = append(env,
+				"LD_LIBRARY_PATH="+bundledLib,
+				"CURL_CA_BUNDLE="+bundledCert,
+				"SSL_CERT_FILE="+bundledCert,
+			)
+		}
+		return c.path, env, nil
+	}
+	return "", nil, fmt.Errorf("no usable curl (looked for /system/bin/curl, %s, %s)", bundledCurl, fallbackCurl)
+}
+
 func runCurl(fullURL string, headers map[string]string) ([]byte, error) {
 	args := []string{"-sS", "--max-time", "30"}
 	for k, v := range headers {
 		args = append(args, "-H", k+": "+v)
 	}
 	args = append(args, fullURL)
-	out, err := exec.Command(curlPath, args...).Output()
+	curl, env, err := curlInvocation()
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.Command(curl, args...)
+	cmd.Env = env
+	out, err := cmd.Output()
 	if err != nil {
 		if ee, ok := err.(*exec.ExitError); ok && len(ee.Stderr) > 0 {
 			return nil, fmt.Errorf("%s", strings.TrimSpace(string(ee.Stderr)))

@@ -1,0 +1,6 @@
+#!/system/bin/sh
+MODDIR=/data/adb/modules/kugou-egress
+export LD_LIBRARY_PATH="$MODDIR/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export CURL_CA_BUNDLE="$MODDIR/etc/cert.pem"
+export SSL_CERT_FILE="$MODDIR/etc/cert.pem"
+exec "$MODDIR/bin/curl" "$@"

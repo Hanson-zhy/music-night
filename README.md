@@ -48,8 +48,9 @@ flowchart LR
 
 ## 环境要求
 
-- 服务器：Linux，Node.js、Go（可选，若自己构建手机二进制）、nginx、systemd；可选 Tailscale。
-- 手机：Android + KernelSU/Magisk；安装并登录**酷狗概念版**；有可用的 curl（当前模块调用 `/data/adb/ksu/bin/curl`，可在 `phone/server/main.go` 修改路径）；与服务器在同一 Tailscale/私有网络。
+- 服务器：Linux，Node.js、Go（可选，若自己构建手机二进制）、nginx、systemd。
+- 手机：Android + KernelSU/Magisk；安装并登录**酷狗概念版**；模块已内置 curl（`bin/curl` + 依赖库 + CA）和 `/system/bin/curl` 包装器，无需额外安装 curl。
+- 服务器与手机之间需要能网络互通：同一局域网、Tailscale、其他 VPN/组网或端口转发都可以；**推荐 Tailscale，但不是必需**。
 - Cloudflare 账号 + 托管域名（使用短域名时需要）；证书可用 acme.sh / Let's Encrypt。
 
 ## 快速开始
@@ -94,7 +95,7 @@ chmod 600 server/config.json
 | 字段 | 说明 |
 |---|---|
 | `authKey` | 服务器 ↔ 手机共享的随机密钥；用 `openssl rand -hex 32` 生成 |
-| `listenHost` / `port` | 服务器 egress 监听地址（Tailscale IP 或私网 IP），默认 8788 |
+| `listenHost` / `port` | 服务器 egress 监听地址（Tailscale IP、局域网 IP 或其他手机可达地址），默认 8788 |
 | `phoneHost` / `phonePort` | 手机 Go 服务地址，默认 8790 |
 | `dataDir` | 下载目录，示例 `/root/Music` |
 | `playlistShareUrl` | 你的酷狗分享页入口，例如 `https://music-night.hanson.dpdns.org/` |
@@ -113,14 +114,15 @@ cd /opt/music-night/phone
 ./build.sh
 ```
 
-把以下文件放到 `/data/adb/modules/kugou-egress/`：
+把 `phone/module/` 目录整体放到 `/data/adb/modules/kugou-egress/`（至少包含）：
 
-- `module.prop`
-- `service.sh`
-- `kugou-egress-server`（构建产物）
+- `module.prop` / `service.sh`
+- `kugou-egress-server`（Go 构建产物）
+- `bin/`、`lib/`、`etc/`（内置 curl、其依赖库和 CA）
+- `system/bin/curl`（重启后由模块挂载为 `/system/bin/curl`）
 - `egress.conf`（从 `phone/module/egress.conf.example` 复制，写入同一个 `authKey`）
 
-`egress.conf` 权限 `0600`；`service.sh` 和二进制 `0755`。重启手机（先征得机主同意）后检查：
+`egress.conf` 权限 `0600`；`service.sh`、`bin/curl`、`system/bin/curl`、`kugou-egress-server` 权限 `0755`。重启手机（先征得机主同意）后检查：
 
 ```bash
 # 手机上的 Go 服务
@@ -130,8 +132,8 @@ curl -s "http://<phone>:8790/health?key=<authKey>"
 手机端依赖：
 
 - 酷狗概念版已登录，App 的 `shared_prefs` 里有 token/mid/dfid
-- 手机上有可用的 curl（当前默认 `/data/adb/ksu/bin/curl`，或修改 `phone/server/main.go` 中的路径）
-- Tailscale/私有网络可达
+- 模块已内置 curl 与依赖库；无需额外安装 curl。`/system/bin/curl` 在重启/重挂模块后生效；Go 服务在它生效前会直接用模块内 `bin/curl`
+- 服务器与手机网络互通（推荐 Tailscale，也支持局域网、其他 VPN/组网或端口转发）
 
 ### 5. 启动服务器服务
 
@@ -170,7 +172,7 @@ sudo systemctl start kugou-sync.service
 
 - 目前复用只覆盖“旧版本从分享消失、被新版本替换”的情况；如果新旧两个版本同时留在歌单里，新版本仍会按新增下载。
 - 酷狗概念版 App 掉登录后需要重新登录；当前没有自动重登流程。
-- 手机模块依赖 `/data/adb/ksu/bin/curl` 这个 curl 入口；如果 curl 不可用/路径变化，取链会失败，可修改 `phone/server/main.go` 中的路径。
+- 模块内置 curl 的 `/system/bin/curl` 包装器需要重启/重挂模块后才会覆盖到 `/system/bin`；Go 服务在此之前会直接使用模块内的 `bin/curl`，所以不重启也能工作。
 - 概念版高解析请求可能被酷狗降级到 FLAC；同步会记录实际返回的 hash/音质。
 - 同步按钮和网页是公开的；如果暴露公网，请自行加访问控制（Cloudflare Access、Basic Auth 等）。
 - 酷狗接口是非官方、会变化的；本项目只依赖你自己账号的访问权限，不绕过 DRM。
@@ -180,8 +182,9 @@ sudo systemctl start kugou-sync.service
 参考和使用的项目、以及参考或使用的功能，详见 [ACKNOWLEDGEMENTS.md](ACKNOWLEDGEMENTS.md)：
 
 - **KuGouMusicApi**（MakcRe）—— 本地匿名歌单元数据 API；并参考了概念版/轻量版 `/v5/url` 请求参数、`key`/`android signature` 构造、音质映射等。
+- **curl**（内置到手机模块）—— HTTP 客户端二进制；Go 服务用它执行签名后的 `/v5/url` 请求。
 
-其他运行时、网络、部署平台和托管服务只是**使用**，不涉及参考其代码或思路，因此不列入鸣谢。第三方许可证和版权声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+除 KuGouMusicApi 和内置 curl（及其依赖库）外，其他运行时、网络、部署平台和托管服务只是**使用**，不涉及参考其代码或思路，因此不列入鸣谢。第三方许可证和版权声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 ## 许可证
 

@@ -1,7 +1,8 @@
 # Third-party notices
 
-This repository does not vendor the source code of the project listed below.
-It is fetched/installed separately. Its own license remains in effect.
+KuGouMusicApi is not vendored here and is installed separately. The phone module
+bundles the curl runtime binaries/shared libraries listed below; their license
+texts are in `licenses/`.
 
 ## KuGouMusicApi
 
@@ -37,5 +38,20 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Bundled curl runtime (phone module)
+
+The phone module bundles curl 8.23.0 and these shared libraries for the phone's
+signed `/v5/url` request:
+
+| Component | Version | License | License file |
+|---|---|---|---|
+| curl | 8.23.0 | curl license (MIT-style) | `licenses/curl.txt` |
+| OpenSSL | 3.6.5 | Apache-2.0 | `licenses/openssl.txt` |
+| nghttp2 | 1.70.0 | MIT | `licenses/libnghttp2.txt` |
+| nghttp3 | 1.18.0 | MIT | `licenses/libnghttp3.txt` |
+| ngtcp2 | 1.25.0 | MIT | `licenses/libngtcp2.txt` |
+| libssh2 | 1.11.1 | BSD-3-Clause | `licenses/libssh2.txt` |
+| zlib | 1.3.2 | Zlib | `licenses/zlib.txt` |
 
 No other third-party source code is included in this repository.
