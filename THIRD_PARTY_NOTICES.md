@@ -1,7 +1,7 @@
 # Third-party notices
 
-This repository does not vendor the source code of the projects listed below.
-They are fetched/installed separately. Their own licenses remain in effect.
+This repository does not vendor the source code of the project listed below.
+It is fetched/installed separately. Its own license remains in effect.
 
 ## KuGouMusicApi
 
@@ -38,35 +38,4 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## Termux
-
-- Project: <https://github.com/termux/termux-app>
-- License: GPL-3.0
-- Used at runtime through the `curl` binary; no Termux source is included here.
-
-## KernelSU / Magisk
-
-- KernelSU: <https://github.com/tiann/KernelSU> (GPL-3.0)
-- Magisk: <https://github.com/topjohnwu/Magisk> (GPL-3.0)
-- Used as the Android module runtime; no source is included here.
-
-## acme.sh / Let's Encrypt
-
-- acme.sh: <https://github.com/acmesh-official/acme.sh> (GPL-3.0)
-- Let's Encrypt: <https://letsencrypt.org/>
-- Used for TLS certificate issuance/renewal; no source is included here.
-
-## nginx, Node.js, Go, systemd
-
-- nginx: <https://nginx.org/> (BSD-2-Clause)
-- Node.js: <https://nodejs.org/> (MIT)
-- Go: <https://go.dev/> (BSD-3-Clause)
-- systemd: <https://systemd.io/> (LGPL-2.1-or-later)
-- Used as runtime/deployment tools; no source is included here.
-
-## Cloudflare / Tailscale
-
-- Cloudflare Workers: <https://workers.cloudflare.com/> — platform used for the
-  short-domain routing; the Worker script in this repository is our own code.
-- Tailscale: <https://tailscale.com/> — private networking between the phone
-  and the server.
+No other third-party source code is included in this repository.

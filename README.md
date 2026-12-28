@@ -49,7 +49,7 @@ flowchart LR
 ## 环境要求
 
 - 服务器：Linux，Node.js、Go（可选，若自己构建手机二进制）、nginx、systemd；可选 Tailscale。
-- 手机：Android + KernelSU/Magisk；安装并登录**酷狗概念版**；Termux（当前模块用 `/data/adb/ksu/bin/curl` 包装 Termux 的 curl）；与服务器在同一 Tailscale/私有网络。
+- 手机：Android + KernelSU/Magisk；安装并登录**酷狗概念版**；有可用的 curl（当前模块调用 `/data/adb/ksu/bin/curl`，可在 `phone/server/main.go` 修改路径）；与服务器在同一 Tailscale/私有网络。
 - Cloudflare 账号 + 托管域名（使用短域名时需要）；证书可用 acme.sh / Let's Encrypt。
 
 ## 快速开始
@@ -130,7 +130,7 @@ curl -s "http://<phone>:8790/health?key=<authKey>"
 手机端依赖：
 
 - 酷狗概念版已登录，App 的 `shared_prefs` 里有 token/mid/dfid
-- Termux 的 curl 位于 `/data/adb/ksu/bin/curl`（或修改 `phone/server/main.go` 中的路径）
+- 手机上有可用的 curl（当前默认 `/data/adb/ksu/bin/curl`，或修改 `phone/server/main.go` 中的路径）
 - Tailscale/私有网络可达
 
 ### 5. 启动服务器服务
@@ -170,7 +170,7 @@ sudo systemctl start kugou-sync.service
 
 - 目前复用只覆盖“旧版本从分享消失、被新版本替换”的情况；如果新旧两个版本同时留在歌单里，新版本仍会按新增下载。
 - 酷狗概念版 App 掉登录后需要重新登录；当前没有自动重登流程。
-- 手机模块依赖 Termux 的 curl 包装器；Termux 更新/卸载可能导致取链失败。
+- 手机模块依赖 `/data/adb/ksu/bin/curl` 这个 curl 入口；如果 curl 不可用/路径变化，取链会失败，可修改 `phone/server/main.go` 中的路径。
 - 概念版高解析请求可能被酷狗降级到 FLAC；同步会记录实际返回的 hash/音质。
 - 同步按钮和网页是公开的；如果暴露公网，请自行加访问控制（Cloudflare Access、Basic Auth 等）。
 - 酷狗接口是非官方、会变化的；本项目只依赖你自己账号的访问权限，不绕过 DRM。
@@ -180,13 +180,8 @@ sudo systemctl start kugou-sync.service
 参考和使用的项目、以及参考或使用的功能，详见 [ACKNOWLEDGEMENTS.md](ACKNOWLEDGEMENTS.md)：
 
 - **KuGouMusicApi**（MakcRe）—— 本地匿名歌单元数据 API；并参考了概念版/轻量版 `/v5/url` 请求参数、`key`/`android signature` 构造、音质映射等。
-- **Termux** —— 当前手机模块通过 Termux 的 curl 取链。
-- **Cloudflare Workers** —— `mn` 短域名路由与源站 fetch。
-- **Tailscale** —— 手机—服务器私有网络。
-- **KernelSU / Magisk** —— 手机模块运行时。
-- **nginx** —— TLS/反向代理；**Node.js / Go / systemd / acme.sh / Let's Encrypt** —— 运行时与部署工具。
 
-第三方许可证和版权声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+其他运行时、网络、部署平台和托管服务只是**使用**，不涉及参考其代码或思路，因此不列入鸣谢。第三方许可证和版权声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 ## 许可证
 
