@@ -49,7 +49,7 @@ flowchart LR
 ## 环境要求
 
 - 服务器：Linux，Node.js、Go（可选，若自己构建手机二进制）、nginx、systemd。
-- 手机：Android + KernelSU/Magisk；安装并登录**酷狗概念版**；模块已内置 curl（`bin/curl` + 依赖库 + CA）和 `/system/bin/curl` 包装器，无需额外安装 curl。
+- 手机：Android + KernelSU/Magisk；安装并登录**酷狗概念版**；模块可能自带 curl（`bin/curl` + 依赖库 + CA + `system/bin/curl` 包装器）；安装时脚本会根据手机是否已有可用 curl 决定保留与否。
 - 服务器与手机之间需要能网络互通：同一局域网、Tailscale、其他 VPN/组网或端口转发都可以；**推荐 Tailscale，但不是必需**。
 - Cloudflare 账号 + 托管域名（使用短域名时需要）；证书可用 acme.sh / Let's Encrypt。
 
@@ -116,10 +116,10 @@ cd /opt/music-night/phone
 
 把 `phone/module/` 目录整体放到 `/data/adb/modules/kugou-egress/`（至少包含）：
 
-- `module.prop` / `service.sh`
+- `module.prop` / `service.sh` / `customize.sh`（安装时自动运行）
 - `kugou-egress-server`（Go 构建产物）
-- `bin/`、`lib/`、`etc/`（内置 curl、其依赖库和 CA）
-- `system/bin/curl`（重启后由模块挂载为 `/system/bin/curl`）
+- `bin/`、`lib/`、`etc/`（内置 curl、其依赖库和 CA；没有手机 curl 时保留）
+- `system/bin/curl`（没有手机 curl 时的回退包装器）
 - `egress.conf`（从 `phone/module/egress.conf.example` 复制，写入同一个 `authKey`）
 
 `egress.conf` 权限 `0600`；`service.sh`、`bin/curl`、`system/bin/curl`、`kugou-egress-server` 权限 `0755`。重启手机（先征得机主同意）后检查：
@@ -132,7 +132,7 @@ curl -s "http://<phone>:8790/health?key=<authKey>"
 手机端依赖：
 
 - 酷狗概念版已登录，App 的 `shared_prefs` 里有 token/mid/dfid
-- 模块已内置 curl 与依赖库；无需额外安装 curl。`/system/bin/curl` 在重启/重挂模块后生效；Go 服务会先探测 `/data/adb/ksu/bin/curl`、`/system/bin/curl`（能执行 `--version` 就复用）；都不可用才用模块内 `bin/curl`
+- 安装时 `customize.sh` 会探测 `/data/adb/ksu/bin/curl`、`/system/bin/curl`：有可用 curl 就删除模块自带 curl 并写 `curl.env`；没有才保留模块 curl。`service.sh` 读取 `curl.env`，把 `KUGOU_CURL` 传给 Go 服务
 - 服务器与手机网络互通（推荐 Tailscale，也支持局域网、其他 VPN/组网或端口转发）
 
 ### 5. 启动服务器服务
@@ -172,7 +172,7 @@ sudo systemctl start kugou-sync.service
 
 - 目前复用只覆盖“旧版本从分享消失、被新版本替换”的情况；如果新旧两个版本同时留在歌单里，新版本仍会按新增下载。
 - 酷狗概念版 App 掉登录后需要重新登录；当前没有自动重登流程。
-- 模块内置 curl 的 `/system/bin/curl` 包装器需要重启/重挂模块后才会覆盖到 `/system/bin`；Go 服务在此之前会直接使用模块内的 `bin/curl`，所以不重启也能工作。
+- 安装时 `customize.sh` 决定是否保留模块自带 curl：手机已有可用 curl 时，模块内的 `bin/`、`lib/`、`etc/`、`system/bin/curl` 会被删除；没有时才保留。`curl.env` 记录最终使用的 curl，`service.sh` 读取后交给 Go 服务。
 - 概念版高解析请求可能被酷狗降级到 FLAC；同步会记录实际返回的 hash/音质。
 - 同步按钮和网页是公开的；如果暴露公网，请自行加访问控制（Cloudflare Access、Basic Auth 等）。
 - 酷狗接口是非官方、会变化的；本项目只依赖你自己账号的访问权限，不绕过 DRM。
