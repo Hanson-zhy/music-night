@@ -1,0 +1,410 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>每晚必听 · 顺序播放</title>
+  <style>
+    :root {
+      --bg: #0d0f13;
+      --panel: #161a21;
+      --line: #252b36;
+      --text: #e8ecf3;
+      --muted: #8d96a8;
+      --accent: #7bd389;
+      --accent-dim: #356b40;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    .wrap { max-width: 920px; margin: 0 auto; padding: 22px 16px 90px; }
+    header { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+    h1 { font-size: 21px; font-weight: 600; letter-spacing: .04em; margin: 0; }
+    .hint { color: var(--muted); font-size: 12px; }
+    .sync-btn { margin-left: auto; }
+    button:disabled { opacity: .5; cursor: default; }
+    .spinner {
+      display: inline-block;
+      width: 12px;
+      height: 12px;
+      margin-right: 6px;
+      vertical-align: -1px;
+      border: 2px solid rgba(232, 236, 243, .3);
+      border-top-color: currentColor;
+      border-radius: 50%;
+      animation: spin .8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .sync-panel {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 12px 14px;
+      margin-bottom: 14px;
+    }
+    .sync-message { font-size: 13px; margin-bottom: 8px; }
+    .sync-jobs { display: flex; flex-direction: column; gap: 9px; }
+    .job-top { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; color: var(--muted); }
+    .job-name { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .job-status { white-space: nowrap; color: var(--muted); }
+    .bar { height: 6px; margin-top: 4px; border-radius: 999px; background: #0b0d11; overflow: hidden; }
+    .bar-fill { height: 100%; width: 0%; border-radius: 999px; background: var(--accent); transition: width .25s linear; }
+    .now {
+      position: sticky; top: 0; z-index: 5;
+      background: rgba(13, 15, 19, .96);
+      backdrop-filter: blur(10px);
+      padding: 12px 0 14px;
+      border-bottom: 1px solid var(--line);
+      margin-bottom: 8px;
+    }
+    .now-title { font-size: 17px; font-weight: 600; line-height: 1.35; word-break: break-word; }
+    .now-meta { color: var(--muted); font-size: 12px; margin-top: 3px; min-height: 16px; }
+    audio {
+      width: 100%;
+      height: 40px;
+      margin-top: 10px;
+      color-scheme: dark;
+      background: var(--panel);
+      border-radius: 8px;
+    }
+    .controls { display: flex; gap: 10px; margin-top: 8px; }
+    button {
+      appearance: none;
+      color: var(--text);
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 7px 14px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    button:hover { border-color: var(--accent-dim); }
+    button:active { transform: translateY(1px); }
+    #list { list-style: none; margin: 0; padding: 0; }
+    .song {
+      display: grid;
+      grid-template-columns: 42px 1fr auto;
+      gap: 10px;
+      align-items: center;
+      padding: 11px 8px;
+      border-bottom: 1px solid var(--line);
+      cursor: pointer;
+      border-left: 3px solid transparent;
+      border-radius: 4px;
+      transition: background .12s ease;
+    }
+    .song:hover { background: var(--panel); }
+    .song.current { background: rgba(123, 211, 137, .10); border-left-color: var(--accent); }
+    .num { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12px; text-align: right; }
+    .song.current .num { color: var(--accent); }
+    .title { font-size: 14px; line-height: 1.4; word-break: break-word; }
+    .artist { color: var(--muted); font-size: 11px; margin-top: 2px; word-break: break-word; }
+    .badge {
+      color: var(--muted);
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      padding: 2px 7px;
+      font-size: 10px;
+      white-space: nowrap;
+    }
+    .empty { color: var(--muted); padding: 30px 0; text-align: center; }
+    @media (max-width: 520px) {
+      .wrap { padding-left: 12px; padding-right: 12px; }
+      .song { grid-template-columns: 34px 1fr auto; gap: 8px; }
+      .title { font-size: 13px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>每晚必听</h1>
+      <span class="hint">按歌单顺序播放 · 不随机</span>
+      <button type="button" id="syncBtn" class="sync-btn">同步歌单</button>
+    </header>
+
+    <section class="sync-panel" id="syncPanel" hidden>
+      <div class="sync-message" id="syncMessage"></div>
+      <div class="sync-jobs" id="syncJobs"></div>
+    </section>
+
+    <section class="now">
+      <div class="now-title" id="nowTitle">选一首开始</div>
+      <div class="now-meta" id="nowMeta">正在读取歌单…</div>
+      <audio id="audio" controls preload="metadata"></audio>
+      <div class="controls">
+        <button type="button" id="prev">上一首</button>
+        <button type="button" id="next">下一首</button>
+      </div>
+    </section>
+
+    <ol id="list"></ol>
+    <div class="empty" id="empty" style="display:none"></div>
+  </div>
+
+  <script>
+    const audio = document.getElementById('audio');
+    const list = document.getElementById('list');
+    const nowTitle = document.getElementById('nowTitle');
+    const nowMeta = document.getElementById('nowMeta');
+    const empty = document.getElementById('empty');
+    let songs = [];
+    let current = -1;
+    let syncTimer = null;
+    const syncBtn = document.getElementById('syncBtn');
+    const syncPanel = document.getElementById('syncPanel');
+    const syncMessage = document.getElementById('syncMessage');
+    const syncJobs = document.getElementById('syncJobs');
+
+    function esc(s) {
+      return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[c]));
+    }
+
+    function displayTitle(s) {
+      const prefix = (s.artists || '') + ' - ';
+      if (s.artists && s.name && s.name.startsWith(prefix)) return s.name.slice(prefix.length);
+      return s.name || '未命名';
+    }
+
+    function badge(s) {
+      const ext = String(s.ext || '').toUpperCase();
+      const q = s.quality && String(s.quality).toLowerCase() !== String(s.ext || '').toLowerCase()
+        ? ' ' + String(s.quality).toUpperCase()
+        : '';
+      return ext + q;
+    }
+
+    function render() {
+      list.textContent = '';
+      songs.forEach((s, i) => {
+        const li = document.createElement('li');
+        li.className = 'song';
+        li.dataset.id = s.id;
+        li.innerHTML =
+          '<span class="num">' + String(i + 1).padStart(2, '0') + '</span>' +
+          '<span><div class="title">' + esc(displayTitle(s)) + '</div>' +
+          '<div class="artist">' + esc(s.artists || '') + '</div></span>' +
+          '<span class="badge">' + esc(badge(s)) + '</span>';
+        li.addEventListener('click', () => play(i));
+        list.appendChild(li);
+      });
+      if (!songs.length) {
+        empty.style.display = 'block';
+        empty.textContent = '还没有可播放的歌曲';
+        nowMeta.textContent = '歌单为空';
+      }
+    }
+
+    function highlight() {
+      const rows = list.children;
+      for (let i = 0; i < rows.length; i++) rows[i].classList.toggle('current', i === current);
+      if (current >= 0 && rows[current]) rows[current].scrollIntoView({ block: 'nearest' });
+    }
+
+    function showNow() {
+      if (!songs.length) return;
+      if (current < 0) {
+        nowTitle.textContent = '选一首开始';
+        nowMeta.textContent = `${songs.length} 首 · 按歌单顺序`;
+        return;
+      }
+      const s = songs[current];
+      nowTitle.textContent = displayTitle(s);
+      nowMeta.textContent = `${current + 1} / ${songs.length} · ${s.artists || ''}`;
+    }
+
+    function play(i) {
+      if (!songs.length) return;
+      if (i < 0) i = 0;
+      if (i >= songs.length) return;
+      current = i;
+      const s = songs[current];
+      audio.src = s.url;
+      const p = audio.play();
+      if (p && p.catch) p.catch(() => {});
+      showNow();
+      highlight();
+    }
+
+    function next() {
+      if (!songs.length) return;
+      if (current < 0) { play(0); return; }
+      if (current + 1 < songs.length) play(current + 1);
+    }
+
+    function prev() {
+      if (!songs.length) return;
+      if (current > 0) play(current - 1);
+    }
+
+    document.getElementById('next').addEventListener('click', next);
+    document.getElementById('prev').addEventListener('click', prev);
+    audio.addEventListener('ended', () => {
+      if (current >= 0 && current + 1 < songs.length) play(current + 1);
+      else {
+        current = Math.max(0, current);
+        nowMeta.textContent = `已播放完毕 · ${songs.length} 首`;
+        highlight();
+      }
+    });
+    audio.addEventListener('play', highlight);
+    audio.addEventListener('pause', highlight);
+
+    async function loadPlaylist(preserveCurrent = false) {
+      const prevId = preserveCurrent && current >= 0 && songs[current] ? songs[current].id : null;
+      try {
+        const res = await fetch('/api/playlist', { cache: 'no-store' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        songs = Array.isArray(data.songs) ? data.songs : [];
+        render();
+        if (prevId) {
+          const idx = songs.findIndex((s) => s.id === prevId);
+          current = idx >= 0 ? idx : -1;
+        }
+        showNow();
+        highlight();
+      } catch (e) {
+        nowTitle.textContent = '歌单加载失败';
+        nowMeta.textContent = String(e.message || e);
+        empty.style.display = 'block';
+        empty.textContent = '读取 /api/playlist 失败，请稍后刷新重试。';
+      }
+    }
+
+    function setSyncUi(running) {
+      syncBtn.disabled = running;
+      syncBtn.innerHTML = running ? '<span class="spinner"></span>正在同步中' : '同步歌单';
+    }
+
+    function renderSyncJobs(jobs) {
+      syncJobs.textContent = '';
+      for (const job of jobs || []) {
+        const total = Number(job.total) || 0;
+        const bytes = Number(job.bytes) || 0;
+        let percent = total > 0 ? Math.min(100, Math.round((bytes / total) * 100)) : (job.status === 'done' ? 100 : 0);
+        if (job.status === 'done') percent = 100;
+        let status = '等待';
+        if (job.status === 'downloading') status = `${percent}%`;
+        else if (job.status === 'done') status = '完成';
+        else if (job.status === 'reused') status = '复用';
+        else if (job.status === 'failed') status = '失败';
+        const row = document.createElement('div');
+        row.className = 'job';
+        row.innerHTML =
+          '<div class="job-top"><span class="job-name">' + esc(displayTitle(job)) + '</span>' +
+          '<span class="job-status">' + esc(status) + '</span></div>' +
+          '<div class="bar"><div class="bar-fill" style="width:' + percent + '%"></div></div>';
+        if (job.error) row.querySelector('.job-name').title = job.error;
+        syncJobs.appendChild(row);
+      }
+    }
+
+    function renderSyncPanel(progress, running) {
+      syncPanel.hidden = false;
+      const p = progress || null;
+      if (!p) {
+        syncMessage.textContent = running ? '正在同步中…' : '';
+        renderSyncJobs([]);
+        return;
+      }
+      // The progress file still holds the previous finished run until the new
+      // sync writes its first update. Do not show stale counts/jobs meanwhile.
+      if (running && p.running === false) {
+        syncMessage.textContent = '正在检测歌单…';
+        renderSyncJobs([]);
+        return;
+      }
+      const pending = Number(p.pendingCount) || 0;
+      const newCount = Number(p.newCount) || 0;
+      const changedCount = Number(p.changedCount) || 0;
+      const reusedCount = Number(p.reusedCount) || 0;
+      const removedCount = Number(p.removedCount) || 0;
+      const metadataUpdated = Number(p.metadataUpdated) || 0;
+      const orderChanged = !!p.orderChanged;
+      const failed = Number(p.failed) || 0;
+      if (running) {
+        if (p.phase === 'detecting' || p.phase === 'checking') {
+          syncMessage.textContent = '正在检测歌单…';
+        } else if (newCount > 0) {
+          syncMessage.textContent = `检测到 ${newCount} 首新歌，正在下载`;
+        } else if (changedCount > 0) {
+          syncMessage.textContent = `检测到 ${changedCount} 首待更新音频，正在下载`;
+        } else {
+          syncMessage.textContent = '正在同步中…';
+        }
+      } else if (p.error) {
+        syncMessage.textContent = '同步失败';
+      } else if (pending === 0 && removedCount === 0 && metadataUpdated === 0 && !orderChanged) {
+        syncMessage.textContent = '歌单完整，无需同步';
+      } else if (pending > 0 && failed === pending) {
+        syncMessage.textContent = '同步失败';
+      } else {
+        const parts = [];
+        if (newCount > 0) parts.push(`新增 ${newCount} 首`);
+        if (reusedCount > 0) parts.push(`复用 ${reusedCount} 首`);
+        if (changedCount > 0) parts.push(`音频更新 ${changedCount} 首`);
+        if (metadataUpdated > 0) parts.push(`信息更新 ${metadataUpdated} 首`);
+        if (removedCount > 0) parts.push(`删除 ${removedCount} 首`);
+        if (orderChanged) parts.push('顺序已更新');
+        if (failed > 0) parts.push(`${failed} 首失败`);
+        syncMessage.textContent = `已同步：${parts.join('、')}`;
+      }
+      renderSyncJobs(p.jobs || []);
+    }
+
+    async function pollSync() {
+      try {
+        const res = await fetch('/api/sync/status', { cache: 'no-store' });
+        const s = await res.json();
+        if (s.running) {
+          setSyncUi(true);
+          renderSyncPanel(s.progress, true);
+          return;
+        }
+        if (syncTimer) {
+          clearInterval(syncTimer);
+          syncTimer = null;
+        }
+        setSyncUi(false);
+        renderSyncPanel(s.progress, false);
+        await loadPlaylist(true);
+      } catch (e) {
+        if (syncTimer) {
+          clearInterval(syncTimer);
+          syncTimer = null;
+        }
+        setSyncUi(false);
+        syncPanel.hidden = false;
+        syncMessage.textContent = '同步状态读取失败';
+        renderSyncJobs([]);
+      }
+    }
+
+    syncBtn.addEventListener('click', async () => {
+      setSyncUi(true);
+      syncPanel.hidden = false;
+      syncMessage.textContent = '正在检测歌单…';
+      renderSyncJobs([]);
+      try {
+        const res = await fetch('/api/sync', { method: 'POST' });
+        const s = await res.json();
+        if (s.alreadyRunning) syncMessage.textContent = '已在同步中…';
+        if (!syncTimer) syncTimer = setInterval(pollSync, 500);
+      } catch (e) {
+        setSyncUi(false);
+        syncPanel.hidden = false;
+        syncMessage.textContent = '启动同步失败';
+      }
+    });
+
+    loadPlaylist();
+  </script>
+</body>
+</html>

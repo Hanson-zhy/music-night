@@ -1,0 +1,11 @@
+[Unit]
+Description=Sync Kugou playlist to /root/Music
+After=network-online.target kugou-egress.service kugou-playlist.service
+Wants=kugou-playlist.service kugou-egress.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/music-night
+ExecStart=/usr/bin/node /opt/music-night/server/sync.js
+Nice=10
+TimeoutStartSec=2h

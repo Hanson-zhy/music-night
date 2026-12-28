@@ -1,0 +1,13 @@
+{
+  "authKey": "CHANGE_ME_TO_A_RANDOM_KEY",
+  "listenHost": "100.64.0.1",
+  "port": 8788,
+  "dataDir": "/root/Music",
+  "stateFile": "/root/Music/.kugou-sync-state.json",
+  "playlistId": "collection_REPLACE_ME",
+  "phoneHost": "100.64.0.2",
+  "phonePort": 8790,
+  "playlistShareUrl": "https://your-kugou-share.example/",
+  "playlistApiUrl": "http://127.0.0.1:3123",
+  "playerPort": 8791
+}

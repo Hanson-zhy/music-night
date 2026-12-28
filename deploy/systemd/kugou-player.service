@@ -1,0 +1,13 @@
+[Unit]
+Description=Kugou ordered web player
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/music-night
+ExecStart=/usr/bin/node /opt/music-night/server/player.js
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

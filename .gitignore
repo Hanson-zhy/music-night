@@ -1,0 +1,17 @@
+# local secrets / config
+server/config.json
+phone/module/egress.conf
+
+# third-party checkout / runtime data
+playlist-api/
+data/
+notes/
+*.flac
+*.mp3
+
+# build artifacts
+phone/module/kugou-egress-server
+phone/server/kugou-egress-server
+*.part
+*.log
+node_modules/

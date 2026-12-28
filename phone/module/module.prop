@@ -1,0 +1,6 @@
+id=kugou-egress
+name=Kugou Egress
+version=2.0.1
+versionCode=4
+author=Hanson
+description=HTTP egress server for the home server: reads Kugou concept app credentials on the phone, signs and requests /v5/url locally over the phone network, and returns the raw JSON. The server never receives the token.

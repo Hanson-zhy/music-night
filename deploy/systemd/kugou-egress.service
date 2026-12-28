@@ -1,0 +1,15 @@
+[Unit]
+Description=Kugou Concept egress service (phone residential URL resolver)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/music-night/server
+ExecStart=/usr/bin/node /opt/music-night/server/egress.js
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
