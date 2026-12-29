@@ -2,8 +2,9 @@
 
 > 酷狗概念版歌单镜像：手机本地签名取链、增删改查同步、固定顺序网页播放器。
 
-- 在线演示：<https://mn.zhy.us.kg/>
-- 分享源：<https://music-night.hanson.dpdns.org/>
+- 主站：<https://music-night.hanson.dpdns.org/>
+- 短域名：<https://mn.zhy.us.kg/>（301 到主站）
+- 分享页源：由 `.env` 的 `PLAYLIST_SHARE_URL` 配置（酷狗分享页源链接）
 
 这是一个**个人自托管**项目：服务器每天/手动同步酷狗概念版歌单，用手机上的酷狗概念版账号在本机取链、下载到服务器，再通过一个按歌单顺序播放的网页播放器收听。服务器不保存酷狗账号 token；token、mid、dfid 都在手机上。
 
@@ -22,14 +23,15 @@
 - **MP3 与 FLAC 双份**：每首歌额外下载 MP3（优先 320k，回退 128k）；主文件本身是 MP3 时不重复下载。FLAC 保留为高音质。
 - **网页播放器**：默认播放 MP3（省流量、弱网更稳）；页面顶部有音质**下拉栏**，可切换“高音质（原文件）”。读取 state 顺序，HTTP Range 流式播放，自动下一首，当前播放高亮。
 - **手动同步按钮**：按钮置灰 + 旋转加载图标「正在同步中」；无变化提示「歌单完整，无需同步」；有新歌提示「检测到 n 首新歌，正在下载」，缺少 MP3 时提示「检测到 n 首缺少 MP3，正在下载」，并为每首显示进度条。
-- **短域名**：Cloudflare Worker 只代理 `mn` 短域名页面；其他同域子域仍按原规则跳转。
+- **短域名**：`mn.zhy.us.kg` 只做 301 重定向到 `music-night.hanson.dpdns.org`；`mn.hanson` 同样重定向。主站直接由 Cloudflare 代理到 nginx/player。
 
 ## 架构
 
 ```mermaid
 flowchart LR
-  B["浏览器<br/>https://mn.zhy.us.kg/"] --> W["Cloudflare Worker<br/>mn 例外"]
-  W -->|"内部 fetch"| O["nginx :8443<br/>mn 源站"]
+  B["浏览器<br/>https://music-night.hanson.dpdns.org/"] --> W["Cloudflare 代理"]
+  W -->|"源站"| O["nginx :8443<br/>music-night 源站"]
+  MN["mn.zhy.us.kg / mn.hanson"] -.->|"301"| B
   O --> P["Node player :8791<br/>/api/playlist /audio"]
   P --> M["/root/Music<br/>.kugou-sync-state.json"]
 
@@ -40,12 +42,12 @@ flowchart LR
   S -->|"下载并校验 MD5"| CDN["酷狗 CDN"]
   S --> M
   S -.->|"每日 04:30"| T["kugou-sync.timer"]
-  W -.->|"其他 *.zhy 子域"| R["301 到对应 hanson 子域"]
+  W -.->|"Worker：其他 *.zhy 子域"| R["301 到对应 hanson 子域"]
 ```
 
 - **手机端**：KernelSU/Magisk 模块 + Go HTTP 服务（默认 8790）。读取 `com.kugou.android.lite` 的 App 凭据，在本地签名，经手机网络取链；服务器拿不到 token。
 - **服务器端**：`egress.js`（转发到手机）、`sync.js`（歌单 diff + 下载）、`player.js`（顺序播放器）、`playlist-api`（KuGouMusicApi 匿名歌单元数据接口）。
-- **网页入口**：`mn` 短域名 → Cloudflare Worker → 源站 nginx → Node player；nginx 负责 TLS/反向代理，audio 开启 Range。
+- **网页入口**：`music-night.hanson.dpdns.org` → Cloudflare 代理 → 源站 nginx → Node player；`mn` 只做 301。nginx 负责 TLS/反向代理，audio 开启 Range。
 
 ## 环境要求
 
@@ -87,6 +89,10 @@ ExecStart=/usr/bin/node app.js
 
 ```bash
 cd /opt/music-night
+cp .env.example .env
+chmod 600 .env
+# 编辑 .env：PLAYLIST_SHARE_URL = 酷狗分享页源链接（不是播放器域名）
+
 cp server/config.example.json server/config.json
 chmod 600 server/config.json
 ```
@@ -99,7 +105,7 @@ chmod 600 server/config.json
 | `listenHost` / `port` | 服务器 egress 监听地址（Tailscale IP、局域网 IP 或其他手机可达地址），默认 8788 |
 | `phoneHost` / `phonePort` | 手机 Go 服务地址，默认 8790 |
 | `dataDir` | 下载目录，示例 `/root/Music` |
-| `playlistShareUrl` | 你的酷狗分享页入口，例如 `https://music-night.hanson.dpdns.org/` |
+| `playlistShareUrl` | 酷狗分享页**源链接**的兜底值；实际优先读 `.env` 的 `PLAYLIST_SHARE_URL`（不是播放器域名） |
 | `playlistId` | 分享页无法解析 ID 时的兜底 collection ID |
 | `playlistApiUrl` | KuGouMusicApi 地址，默认 `http://127.0.0.1:3123` |
 | `playerPort` | 播放器端口，默认 8791 |
@@ -154,8 +160,8 @@ sudo systemctl start kugou-sync.service
 ### 6. 网页入口（可选短域名）
 
 - `deploy/nginx/music-night.conf.example`：8443 源站反代到 `127.0.0.1:8791`（本机 443 若被 nginx stream 的 SNI 路由占用，HTTPS server 实际监听 8443）。
-- `deploy/cloudflare/worker.js`：Cloudflare Worker 把 `mn` 短域名请求 fetch 到源站；其他同域子域继续 301 到 hanson。请把其中的域名改成你自己的。
-- 证书和 DNS 参考部署记录；`mn` 的 DNS 需要指向你的源站，Worker 需要配置 `*.zhy.us.kg/*` 与 `zhy.us.kg/*` 路由。
+- `deploy/cloudflare/worker.js`：`mn.zhy.us.kg` 301 到主站；其他 zhy 子域继续 301 到对应 hanson 子域。请把其中的域名改成你自己的。
+- 证书和 DNS 参考部署记录；`music-night.hanson` 需要 A 记录指向源站并由 Cloudflare 代理；`mn` 的 DNS 保留，Worker 需要配置 `*.zhy.us.kg/*` 与 `zhy.us.kg/*` 路由。
 
 ## 同步语义
 

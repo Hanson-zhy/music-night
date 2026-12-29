@@ -1,32 +1,9 @@
 # 本机 443 由 stream 的 SNI 路由占用（非 derp→8443），HTTPS 站点实际监听 8443。
+# 主站：music-night.hanson.dpdns.org
 server {
     listen 8443 ssl http2;
     listen [::]:8443 ssl http2;
-    server_name mn.zhy.us.kg;
-
-    ssl_certificate     /etc/nginx/ssl/mn/fullchain.cer;
-    ssl_certificate_key /etc/nginx/ssl/mn/privkey.key;
-    ssl_protocols       TLSv1.2 TLSv1.3;
-
-    location / {
-        proxy_pass http://127.0.0.1:8791;
-        proxy_http_version 1.1;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_buffering off;
-        proxy_request_buffering off;
-        proxy_read_timeout 3600s;
-        proxy_send_timeout 3600s;
-    }
-}
-
-# Worker 把 mn.zhy.us.kg 的请求转到这个 hanson 源站（不同 zone，避免同 zone 自循环）。
-server {
-    listen 8443 ssl http2;
-    listen [::]:8443 ssl http2;
-    server_name mn.hanson.dpdns.org;
+    server_name music-night.hanson.dpdns.org;
 
     ssl_certificate     /etc/nginx/ssl/hanson.fullchain.cer;
     ssl_certificate_key /etc/nginx/ssl/hanson.key;
@@ -44,4 +21,30 @@ server {
         proxy_read_timeout 3600s;
         proxy_send_timeout 3600s;
     }
+}
+
+# mn.zhy.us.kg 只做重定向到主站（Worker 也会先做；这是 8443 兜底）。
+server {
+    listen 8443 ssl http2;
+    listen [::]:8443 ssl http2;
+    server_name mn.zhy.us.kg;
+
+    ssl_certificate     /etc/nginx/ssl/mn/fullchain.cer;
+    ssl_certificate_key /etc/nginx/ssl/mn/privkey.key;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+
+    return 301 https://music-night.hanson.dpdns.org$request_uri;
+}
+
+# mn.hanson.dpdns.org 同样只做重定向。
+server {
+    listen 8443 ssl http2;
+    listen [::]:8443 ssl http2;
+    server_name mn.hanson.dpdns.org;
+
+    ssl_certificate     /etc/nginx/ssl/hanson.fullchain.cer;
+    ssl_certificate_key /etc/nginx/ssl/hanson.key;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+
+    return 301 https://music-night.hanson.dpdns.org$request_uri;
 }

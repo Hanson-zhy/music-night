@@ -7,7 +7,7 @@
   "playlistId": "collection_REPLACE_ME",
   "phoneHost": "100.64.0.2",
   "phonePort": 8790,
-  "playlistShareUrl": "https://your-kugou-share.example/",
+  "playlistShareUrl": "https://t1.kugou.com/your-share-link",
   "playlistApiUrl": "http://127.0.0.1:3123",
   "playerPort": 8791
 }

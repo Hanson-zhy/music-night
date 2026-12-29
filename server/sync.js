@@ -25,6 +25,24 @@ const { once } = require('events');
 const CONFIG_PATH = path.join(__dirname, 'config.json');
 const cfg = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'));
 
+function loadDotEnv() {
+  const envPath = path.join(__dirname, '..', '.env');
+  if (!fs.existsSync(envPath)) return;
+  for (const raw of fs.readFileSync(envPath, 'utf8').split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith('#')) continue;
+    const m = /^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/.exec(line);
+    if (!m) continue;
+    let value = m[2].trim();
+    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+      value = value.slice(1, -1);
+    }
+    if (process.env[m[1]] === undefined) process.env[m[1]] = value;
+  }
+}
+loadDotEnv();
+const SHARE_URL = process.env.PLAYLIST_SHARE_URL || cfg.playlistShareUrl;
+
 const valueAfter = (flag) => {
   const i = process.argv.indexOf(flag);
   return i >= 0 ? process.argv[i + 1] : undefined;
@@ -79,9 +97,9 @@ function saveProgress(progress) {
 }
 
 async function resolvePlaylistId() {
-  if (cfg.playlistShareUrl) {
+  if (SHARE_URL) {
     try {
-      const res = await fetch(cfg.playlistShareUrl, {
+      const res = await fetch(SHARE_URL, {
         redirect: 'follow',
         headers: { 'user-agent': 'Mozilla/5.0' },
         signal: AbortSignal.timeout(30000),
