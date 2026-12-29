@@ -203,6 +203,201 @@ async function pickResolve(track) {
   throw new Error(`all qualities failed: ${failures.slice(-3).join(' | ')}`);
 }
 
+function mp3Goods(track) {
+  return (track.relate_goods || [])
+    .filter((g) => g && g.hash && ['320', '128'].includes(qualityFor(g)))
+    .slice()
+    .sort((a, b) => numeric(b.bitrate) - numeric(a.bitrate) || numeric(b.level) - numeric(a.level));
+}
+
+async function pickMp3Resolve(track) {
+  const goods = mp3Goods(track);
+  if (!goods.length) return null;
+  const failures = [];
+  for (const g of goods) {
+    const quality = qualityFor(g);
+    let d;
+    try {
+      d = await egressResolve(track, g, quality);
+    } catch (e) {
+      failures.push(`${quality}/${g.hash}: ${e.message}`);
+      continue;
+    }
+    if (numeric(d.status) !== 1 || !Array.isArray(d.url) || !d.url.length) {
+      failures.push(`${quality}/${g.hash}: status ${d.status}`);
+      continue;
+    }
+    const actualHash = String(d.hash || d.std_hash || g.hash).toUpperCase();
+    const actualEntry = goods.find((x) => String(x.hash).toUpperCase() === actualHash) || g;
+    const ext = inferExt(d, actualEntry);
+    if (ext !== 'mp3') {
+      failures.push(`${quality}/${g.hash}: returned ${ext}`);
+      continue;
+    }
+    return {
+      response: d,
+      requested: g,
+      requestedQuality: quality,
+      entry: actualEntry,
+      actualHash,
+      ext,
+    };
+  }
+  throw new Error(`all mp3 qualities failed: ${failures.slice(-3).join(' | ')}`);
+}
+
+function mp3StateComplete(track, state) {
+  const key = String(track.mixsongid ?? track.audio_id);
+  const prev = state.songs[key];
+  if (!prev) return false;
+  const mainExt = String((prev.selected && prev.selected.ext) || '').toLowerCase();
+  if (mainExt === 'mp3') return true;
+  if (prev.mp3Unavailable) return true;
+  const m = prev.mp3;
+  if (!m || !m.file || !m.selected || !m.selected.hash) return false;
+  const file = path.join(DATA_DIR, m.file);
+  if (!fs.existsSync(file)) return false;
+  if (m.fileSize && numeric(m.fileSize) !== fs.statSync(file).size) return false;
+  return true;
+}
+
+async function fillMp3(orderedTracks, state, progress) {
+  let tasks = orderedTracks.filter((track) => {
+    const key = String(track.mixsongid ?? track.audio_id);
+    return state.songs[key] && (OPT_FORCE || !mp3StateComplete(track, state));
+  });
+  if (OPT_ONLY) tasks = tasks.filter((track) => String(track.mixsongid ?? track.audio_id) === OPT_ONLY);
+  if (OPT_LIMIT !== null) tasks = tasks.slice(0, OPT_LIMIT);
+  if (!tasks.length) return { failures: [], downloaded: 0 };
+
+  progress.phase = 'downloading';
+  progress.running = true;
+  const mainPending = numeric(progress.pendingCount);
+  progress.mp3PendingCount = tasks.length;
+  if (mainPending === 0) {
+    progress.pendingCount = tasks.length;
+    progress.newCount = 0;
+    progress.changedCount = tasks.length;
+  } else {
+    progress.pendingCount = Math.max(mainPending, tasks.length);
+  }
+  progress.jobs = tasks.map((track) => {
+    const key = String(track.mixsongid ?? track.audio_id);
+    const top = mp3Goods(track)[0];
+    return {
+      id: key,
+      name: track.name,
+      artists: artistsOf(track),
+      status: 'waiting',
+      bytes: 0,
+      total: numeric(top && top.size),
+      ext: null,
+      quality: null,
+      bitrate: null,
+      error: null,
+    };
+  });
+  progress.current = null;
+  await saveProgress(progress);
+
+  let downloaded = 0;
+  const failures = [];
+  for (const track of tasks) {
+    const key = String(track.mixsongid ?? track.audio_id);
+    const job = progress.jobs.find((j) => j.id === key);
+    if (!job) continue;
+    job.status = 'downloading';
+    progress.current = key;
+    await saveProgress(progress);
+    try {
+      const picked = await pickMp3Resolve(track);
+      if (!picked) {
+        const st = state.songs[key];
+        if (st) st.mp3Unavailable = true;
+        job.status = 'done';
+        job.error = 'no mp3 source';
+        progress.current = null;
+        await saveState(state);
+        await saveProgress(progress);
+        log('mp3 unavailable', key, track.name);
+        continue;
+      }
+      const file = destFor(state, track, picked.ext, 'mp3');
+      const finalPath = path.join(DATA_DIR, file);
+      const partPath = `${finalPath}.part`;
+      const urls = [
+        ...(Array.isArray(picked.response.url) ? picked.response.url : []),
+        ...(Array.isArray(picked.response.backupUrl) ? picked.response.backupUrl : []),
+      ].filter(Boolean);
+      job.ext = picked.ext;
+      job.quality = qualityFor(picked.entry);
+      job.bitrate = numeric(picked.entry.bitrate);
+      job.total = numeric(picked.response.fileSize) || job.total;
+      await saveProgress(progress);
+      log('mp3 download', key, track.name, 'quality', picked.requestedQuality,
+        'bytes', picked.response.fileSize);
+
+      let lastProgressAt = 0;
+      const onProgress = (received, total) => {
+        job.bytes = received;
+        if (total) job.total = total;
+        const now = Date.now();
+        if (now - lastProgressAt >= 250) {
+          lastProgressAt = now;
+          saveProgress(progress);
+        }
+      };
+      await downloadWithFallback(urls, partPath, onProgress);
+      const size = (await fsp.stat(partPath)).size;
+      if (picked.response.fileSize && numeric(picked.response.fileSize) !== size) {
+        throw new Error(`mp3 size mismatch: got ${size}, expected ${picked.response.fileSize}`);
+      }
+      const md5 = await md5File(partPath);
+      if (picked.actualHash && md5.toLowerCase() !== picked.actualHash.toLowerCase()) {
+        throw new Error(`mp3 md5 mismatch: got ${md5}, expected ${picked.actualHash}`);
+      }
+      await fsp.rename(partPath, finalPath);
+      const st = state.songs[key];
+      if (!st) throw new Error('missing song state');
+      st.mp3 = {
+        requestedQuality: picked.requestedQuality,
+        requestedHash: String(picked.requested.hash).toUpperCase(),
+        selected: {
+          hash: picked.actualHash,
+          ext: picked.ext,
+          bitrate: numeric(picked.entry.bitrate),
+          level: numeric(picked.entry.level),
+          size,
+          quality: qualityFor(picked.entry),
+        },
+        file,
+        fileSize: size,
+        md5,
+        downloadedAt: new Date().toISOString(),
+      };
+      delete st.mp3Unavailable;
+      downloaded++;
+      progress.mp3Downloaded = (numeric(progress.mp3Downloaded) || 0) + 1;
+      job.status = 'done';
+      job.bytes = size;
+      job.total = size;
+      progress.current = null;
+      await saveState(state);
+      await saveProgress(progress);
+      log('mp3 done', key, file, `${(size / 1024 / 1024).toFixed(1)}MB`, md5);
+    } catch (e) {
+      job.status = 'failed';
+      job.error = e.message;
+      progress.failed = (numeric(progress.failed) || 0) + 1;
+      failures.push(`${key} ${track.name} mp3: ${e.message}`);
+      progress.current = null;
+      await saveProgress(progress);
+      log('MP3 FAIL', key, track.name, e.message);
+    }
+  }
+  return { failures, downloaded };
+}
+
 async function md5File(file) {
   return new Promise((resolve, reject) => {
     const hash = crypto.createHash('md5');
@@ -270,16 +465,20 @@ function cleanBase(name) {
   return base || 'unknown';
 }
 
-function destFor(state, track, ext) {
+function destFor(state, track, ext, asset = 'main') {
   const key = String(track.mixsongid ?? track.audio_id);
   const base = cleanBase(track.name);
   let file = `${base}.${ext}`;
 
   const used = new Map();
   for (const [k, v] of Object.entries(state.songs)) {
-    if (v && v.file) used.set(String(v.file).toLowerCase(), k);
+    if (!v) continue;
+    if (v.file) used.set(String(v.file).toLowerCase(), k);
+    if (v.mp3 && v.mp3.file) used.set(String(v.mp3.file).toLowerCase(), k);
   }
-  const current = state.songs[key] ? state.songs[key].file : null;
+  const current = asset === 'mp3'
+    ? (state.songs[key] && state.songs[key].mp3 ? state.songs[key].mp3.file : null)
+    : (state.songs[key] ? state.songs[key].file : null);
   const collides = used.has(file.toLowerCase()) && used.get(file.toLowerCase()) !== key;
   const existsForOther = fs.existsSync(path.join(DATA_DIR, file)) && current !== file;
   if (collides || existsForOther) {
@@ -324,14 +523,15 @@ function sameSong(state, track) {
 
 async function deleteRemovedFiles(removed, state) {
   for (const r of removed) {
-    if (r.reusedBy || !r.file) continue;
-    const used = Object.values(state.songs).some((s) => s && s.file === r.file);
-    if (used) continue;
-    try {
-      await fsp.unlink(path.join(DATA_DIR, r.file));
-      r.fileDeleted = true;
-    } catch (_) {
-      // missing file is fine
+    for (const file of [r.file, r.mp3File].filter(Boolean)) {
+      const used = Object.values(state.songs).some((s) => s && (s.file === file || (s.mp3 && s.mp3.file === file)));
+      if (used) continue;
+      try {
+        await fsp.unlink(path.join(DATA_DIR, file));
+        if (file === r.file) r.fileDeleted = true;
+      } catch (_) {
+        // missing file is fine
+      }
     }
   }
 }
@@ -361,6 +561,9 @@ async function main() {
     phase: 'detecting',
     total: 0,
     pendingCount: 0,
+    mainPendingCount: 0,
+    mp3PendingCount: 0,
+    mp3Downloaded: 0,
     newCount: 0,
     changedCount: 0,
     reusedCount: 0,
@@ -434,6 +637,7 @@ async function main() {
       id: key,
       name: prev ? prev.name : '',
       file: prev ? prev.file : null,
+      mp3File: prev && prev.mp3 ? prev.mp3.file : null,
       fileDeleted: false,
       reusedBy: null,
     });
@@ -480,6 +684,7 @@ async function main() {
   progress.metadataUpdated = metadataUpdated;
   progress.orderChanged = orderChanged;
   progress.pendingCount = pending.length;
+  progress.mainPendingCount = pending.length;
   progress.newCount = pending.filter((x) => !x.prev).length;
   progress.changedCount = pending.filter((x) => x.prev).length;
   progress.modifiedCount = progress.changedCount + metadataUpdated;
@@ -533,19 +738,7 @@ async function main() {
   // Save removals / metadata / order even when there is nothing to download.
   await saveState(state);
 
-  if (!pending.length) {
-    progress.running = false;
-    progress.phase = 'complete';
-    progress.finishedAt = new Date().toISOString();
-    progress.result = 'success';
-    progress.current = null;
-    await deleteRemovedFiles(removed, state);
-    await saveProgress(progress);
-    log(`summary: new=0 removed=${removed.length} metadataUpdated=${metadataUpdated} orderChanged=${orderChanged} downloaded=0 skipped=${skipped} failed=0`);
-    return;
-  }
-
-  progress.phase = 'downloading';
+  progress.phase = pending.length ? 'downloading' : 'checking';
   progress.running = true;
   await saveProgress(progress);
   let downloaded = 0;
@@ -714,20 +907,22 @@ async function main() {
     }
   }
 
+  const mp3Result = await fillMp3(orderedTracks, state, progress);
+  const allFailures = failures.concat(mp3Result.failures);
   state.playlistId = playlistId;
   await deleteRemovedFiles(removed, state);
   await saveState(state);
   progress.running = false;
   progress.phase = 'complete';
   progress.finishedAt = new Date().toISOString();
-  progress.result = failures.length ? 'failed' : 'success';
+  progress.result = allFailures.length ? 'failed' : 'success';
   progress.current = null;
   progress.reusedCount = reused;
-  progress.processed = downloaded + failed + reused;
+  progress.processed = downloaded + failed + reused + mp3Result.downloaded;
   await saveProgress(progress);
-  log(`summary: new=${progress.newCount} reused=${reused} removed=${removed.length} metadataUpdated=${metadataUpdated} orderChanged=${orderChanged} downloaded=${downloaded} skipped=${skipped} failed=${failed}`);
-  if (failures.length) {
-    log('failures:', failures.slice(-10).join(' || '));
+  log(`summary: new=${progress.newCount} reused=${reused} mp3=${mp3Result.downloaded} removed=${removed.length} metadataUpdated=${metadataUpdated} orderChanged=${orderChanged} downloaded=${downloaded} skipped=${skipped} failed=${failed + mp3Result.failures.length}`);
+  if (allFailures.length) {
+    log('failures:', allFailures.slice(-10).join(' || '));
     process.exitCode = 1;
   }
 }

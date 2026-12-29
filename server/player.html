@@ -26,6 +26,15 @@
     h1 { font-size: 21px; font-weight: 600; letter-spacing: .04em; margin: 0; }
     .hint { color: var(--muted); font-size: 12px; }
     .sync-btn { margin-left: auto; }
+    .quality-select {
+      appearance: none;
+      color: var(--text);
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 6px 8px;
+      font-size: 12px;
+    }
     button:disabled { opacity: .5; cursor: default; }
     .spinner {
       display: inline-block;
@@ -124,6 +133,10 @@
     <header>
       <h1>每晚必听</h1>
       <span class="hint">按歌单顺序播放 · 不随机</span>
+      <select id="quality" class="quality-select" title="播放音质" aria-label="播放音质">
+        <option value="mp3">流畅 MP3</option>
+        <option value="hq">高音质（原文件）</option>
+      </select>
       <button type="button" id="syncBtn" class="sync-btn">同步歌单</button>
     </header>
 
@@ -159,6 +172,12 @@
     const syncPanel = document.getElementById('syncPanel');
     const syncMessage = document.getElementById('syncMessage');
     const syncJobs = document.getElementById('syncJobs');
+    const qualitySelect = document.getElementById('quality');
+    let qualityMode = 'mp3';
+    try {
+      if (localStorage.getItem('mn-quality') === 'hq') qualityMode = 'hq';
+    } catch (_) {}
+    qualitySelect.value = qualityMode;
 
     function esc(s) {
       return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({
@@ -173,9 +192,12 @@
     }
 
     function badge(s) {
-      const ext = String(s.ext || '').toUpperCase();
-      const q = s.quality && String(s.quality).toLowerCase() !== String(s.ext || '').toLowerCase()
-        ? ' ' + String(s.quality).toUpperCase()
+      const hq = qualityMode === 'hq';
+      const extRaw = hq ? (s.hqExt || s.ext) : (s.ext || s.hqExt);
+      const qRaw = hq ? (s.hqQuality || s.quality) : (s.quality || s.hqQuality);
+      const ext = String(extRaw || '').toUpperCase();
+      const q = qRaw && String(qRaw).toLowerCase() !== String(extRaw || '').toLowerCase()
+        ? ' ' + String(qRaw).toUpperCase()
         : '';
       return ext + q;
     }
@@ -225,7 +247,7 @@
       if (i >= songs.length) return;
       current = i;
       const s = songs[current];
-      audio.src = s.url;
+      audio.src = qualityMode === 'hq' ? s.hqUrl : s.url;
       const p = audio.play();
       if (p && p.catch) p.catch(() => {});
       showNow();
@@ -242,6 +264,27 @@
       if (!songs.length) return;
       if (current > 0) play(current - 1);
     }
+
+    qualitySelect.addEventListener('change', () => {
+      qualityMode = qualitySelect.value === 'hq' ? 'hq' : 'mp3';
+      try { localStorage.setItem('mn-quality', qualityMode); } catch (_) {}
+      render();
+      if (current >= 0) {
+        const s = songs[current];
+        const wasPlaying = !audio.paused;
+        const at = audio.currentTime;
+        audio.src = qualityMode === 'hq' ? s.hqUrl : s.url;
+        if (wasPlaying) {
+          audio.addEventListener('loadedmetadata', () => {
+            try { audio.currentTime = at; } catch (_) {}
+          }, { once: true });
+          const p = audio.play();
+          if (p && p.catch) p.catch(() => {});
+        }
+        highlight();
+        showNow();
+      }
+    });
 
     document.getElementById('next').addEventListener('click', next);
     document.getElementById('prev').addEventListener('click', prev);
@@ -324,6 +367,8 @@
       const pending = Number(p.pendingCount) || 0;
       const newCount = Number(p.newCount) || 0;
       const changedCount = Number(p.changedCount) || 0;
+      const mainPending = Number(p.mainPendingCount) || 0;
+      const mp3Pending = Number(p.mp3PendingCount) || 0;
       const reusedCount = Number(p.reusedCount) || 0;
       const removedCount = Number(p.removedCount) || 0;
       const metadataUpdated = Number(p.metadataUpdated) || 0;
@@ -335,7 +380,9 @@
         } else if (newCount > 0) {
           syncMessage.textContent = `检测到 ${newCount} 首新歌，正在下载`;
         } else if (changedCount > 0) {
-          syncMessage.textContent = `检测到 ${changedCount} 首待更新音频，正在下载`;
+          syncMessage.textContent = (mainPending === 0 && mp3Pending > 0)
+            ? `检测到 ${mp3Pending} 首缺少 MP3，正在下载`
+            : `检测到 ${changedCount} 首待更新音频，正在下载`;
         } else {
           syncMessage.textContent = '正在同步中…';
         }
@@ -349,7 +396,10 @@
         const parts = [];
         if (newCount > 0) parts.push(`新增 ${newCount} 首`);
         if (reusedCount > 0) parts.push(`复用 ${reusedCount} 首`);
-        if (changedCount > 0) parts.push(`音频更新 ${changedCount} 首`);
+        if (changedCount > 0) {
+          if (mainPending === 0 && mp3Pending > 0) parts.push(`MP3 补齐 ${mp3Pending} 首`);
+          else parts.push(`音频更新 ${changedCount} 首`);
+        }
         if (metadataUpdated > 0) parts.push(`信息更新 ${metadataUpdated} 首`);
         if (removedCount > 0) parts.push(`删除 ${removedCount} 首`);
         if (orderChanged) parts.push('顺序已更新');

@@ -50,6 +50,47 @@ function orderedIds(state) {
     .map((s) => String(s.mixsongid));
 }
 
+function fileInData(rel) {
+  if (!rel) return null;
+  const abs = path.resolve(DATA_DIR, rel);
+  if (!abs.startsWith(DATA_DIR + path.sep) || !fs.existsSync(abs)) return null;
+  return { rel, abs };
+}
+
+function findMp3File(s) {
+  if (!s || !s.file) return null;
+  const mainExt = String((s.selected && s.selected.ext) || path.extname(s.file).slice(1)).toLowerCase();
+  if (mainExt === 'mp3') return s.file;
+
+  // Primary: state's explicit mp3 record (matched by mixsongid).
+  if (s.mp3 && s.mp3.file && fileInData(s.mp3.file)) return s.mp3.file;
+
+  // Fallback: match by the same base name in the same directory, or in an
+  // optional MP3/ folder. This supports manually moved files / folder layout.
+  const base = path.basename(s.file, path.extname(s.file));
+  for (const dir of [path.dirname(s.file), '.', 'MP3', 'mp3']) {
+    const rel = path.join(dir, base + '.mp3');
+    if (fileInData(rel)) return rel;
+  }
+  return null;
+}
+
+function mp3Asset(s) {
+  if (!s) return null;
+  const mainExt = String((s.selected && s.selected.ext) || path.extname(s.file || '').slice(1)).toLowerCase();
+  const file = findMp3File(s);
+  if (!file) return null;
+  const fromMain = mainExt === 'mp3';
+  const matched = !fromMain && s.mp3 && s.mp3.file === file ? s.mp3 : null;
+  const size = (matched && matched.fileSize) || (fileInData(file) && fs.statSync(fileInData(file).abs).size);
+  return {
+    file,
+    selected: (matched && matched.selected) || (fromMain ? s.selected : { ext: 'mp3' }),
+    size,
+    fromMain,
+  };
+}
+
 function playlistResponse() {
   const state = loadState();
   const songs = [];
@@ -58,6 +99,18 @@ function playlistResponse() {
     if (!s || !s.file) continue;
     const file = path.resolve(DATA_DIR, s.file);
     if (!file.startsWith(DATA_DIR + path.sep) || !fs.existsSync(file)) continue;
+    const mainExt = String((s.selected && s.selected.ext) || path.extname(s.file).slice(1)).toLowerCase();
+    const mainQuality = (s.selected && s.selected.quality) || '';
+    const mp3 = mp3Asset(s);
+    let mp3Ok = false;
+    if (mp3 && mp3.file) {
+      const f = path.resolve(DATA_DIR, mp3.file);
+      mp3Ok = f.startsWith(DATA_DIR + path.sep) && fs.existsSync(f);
+    }
+    const mp3Ext = mp3Ok ? String((mp3.selected && mp3.selected.ext) || 'mp3').toLowerCase() : '';
+    const mp3Quality = mp3Ok ? ((mp3.selected && mp3.selected.quality) || '') : '';
+    const mp3Bitrate = mp3Ok && mp3.selected ? mp3.selected.bitrate : null;
+    const mp3Size = mp3Ok ? (mp3.size || null) : null;
     songs.push({
       id,
       order: songs.length + 1,
@@ -65,11 +118,22 @@ function playlistResponse() {
       name: s.name || '',
       artists: s.artists || '',
       album: s.album || '',
-      ext: (s.selected && s.selected.ext) || '',
-      quality: (s.selected && s.selected.quality) || '',
-      bitrate: s.selected && s.selected.bitrate,
-      size: s.fileSize || null,
-      url: `/audio/${encodeURIComponent(id)}`,
+      ext: mp3Ok ? mp3Ext : mainExt,
+      quality: mp3Ok ? mp3Quality : mainQuality,
+      bitrate: mp3Ok ? mp3Bitrate : (s.selected && s.selected.bitrate),
+      size: mp3Ok ? mp3Size : (s.fileSize || null),
+      url: `/audio/${encodeURIComponent(id)}?q=${mp3Ok ? 'mp3' : 'hq'}`,
+      hqUrl: `/audio/${encodeURIComponent(id)}?q=hq`,
+      hqExt: mainExt,
+      hqQuality: mainQuality,
+      hqBitrate: s.selected && s.selected.bitrate,
+      hqSize: s.fileSize || null,
+      mp3Url: mp3Ok ? `/audio/${encodeURIComponent(id)}?q=mp3` : null,
+      mp3Ext: mp3Ok ? mp3Ext : null,
+      mp3Quality: mp3Ok ? mp3Quality : null,
+      mp3Bitrate: mp3Ok ? mp3Bitrate : null,
+      mp3Size: mp3Ok ? mp3Size : null,
+      hasMp3: mp3Ok,
     });
   }
   return {
@@ -90,7 +154,7 @@ function sendJson(res, status, obj) {
   res.end(body);
 }
 
-async function serveAudio(req, res, id) {
+async function serveAudio(req, res, id, quality) {
   const state = loadState();
   const s = state.songs[id];
   if (!s || !s.file) {
@@ -98,7 +162,16 @@ async function serveAudio(req, res, id) {
     res.end('not found');
     return;
   }
-  const file = path.resolve(DATA_DIR, s.file);
+  let fileRel = s.file;
+  let ext = String((s.selected && s.selected.ext) || path.extname(s.file).slice(1)).toLowerCase();
+  if (String(quality || '').toLowerCase() === 'mp3') {
+    const matched = mp3Asset(s);
+    if (ext !== 'mp3' && matched && matched.file) {
+      fileRel = matched.file;
+      ext = String((matched.selected && matched.selected.ext) || 'mp3').toLowerCase();
+    }
+  }
+  const file = path.resolve(DATA_DIR, fileRel);
   if (!file.startsWith(DATA_DIR + path.sep)) {
     res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('forbidden');
@@ -115,7 +188,6 @@ async function serveAudio(req, res, id) {
   }
 
   const size = stat.size;
-  const ext = String((s.selected && s.selected.ext) || path.extname(s.file).slice(1)).toLowerCase();
   const type = MIME[ext] || 'application/octet-stream';
   const range = req.headers.range;
   let start = 0;
@@ -247,7 +319,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (pathname.startsWith('/audio/')) {
       const id = pathname.slice('/audio/'.length);
-      await serveAudio(req, res, id);
+      await serveAudio(req, res, id, u.searchParams.get('q'));
       return;
     }
     if (pathname === '/' || pathname === '/index.html') {
