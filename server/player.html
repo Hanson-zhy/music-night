@@ -164,8 +164,8 @@
         <span class="quality-label">音质</span>
         <span class="quality-control">
           <select id="quality" class="quality-select" title="播放音质">
-            <option value="mp3">流畅 MP3</option>
-            <option value="hq">高音质（原文件）</option>
+            <option value="mp3">流畅（MP3，HQ）</option>
+            <option value="hq">高音质（FLAC，SQ）</option>
           </select>
           <svg class="quality-arrow" viewBox="0 0 12 8" aria-hidden="true">
             <path d="M1 1.5L6 6.5L11 1.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
@@ -231,6 +231,8 @@
       const extRaw = hq ? (s.hqExt || s.ext) : (s.ext || s.hqExt);
       const qRaw = hq ? (s.hqQuality || s.quality) : (s.quality || s.hqQuality);
       const ext = String(extRaw || '').toUpperCase();
+      if (ext === 'MP3') return 'MP3，HQ';
+      if (ext === 'FLAC') return 'FLAC，SQ';
       const q = qRaw && String(qRaw).toLowerCase() !== String(extRaw || '').toLowerCase()
         ? ' ' + String(qRaw).toUpperCase()
         : '';
