@@ -26,14 +26,41 @@
     h1 { font-size: 21px; font-weight: 600; letter-spacing: .04em; margin: 0; }
     .hint { color: var(--muted); font-size: 12px; }
     .sync-btn { margin-left: auto; }
+    .quality-picker {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+    .quality-label { color: var(--muted); }
+    .quality-control { position: relative; display: inline-flex; align-items: center; }
     .quality-select {
       appearance: none;
+      -webkit-appearance: none;
       color: var(--text);
-      background: var(--panel);
-      border: 1px solid var(--line);
-      border-radius: 8px;
-      padding: 6px 8px;
-      font-size: 12px;
+      background: transparent;
+      border: 0;
+      border-radius: 0;
+      padding: 2px 16px 2px 0;
+      font-size: 13px;
+      line-height: 1.4;
+      cursor: pointer;
+    }
+    .quality-select:focus-visible {
+      outline: 1px solid var(--accent);
+      outline-offset: 2px;
+      border-radius: 4px;
+    }
+    .quality-arrow {
+      position: absolute;
+      right: 0;
+      top: 50%;
+      width: 9px;
+      height: 6px;
+      transform: translateY(-50%);
+      color: var(--muted);
+      pointer-events: none;
     }
     button:disabled { opacity: .5; cursor: default; }
     .spinner {
@@ -133,10 +160,18 @@
     <header>
       <h1>每晚必听</h1>
       <span class="hint">按歌单顺序播放 · 不随机</span>
-      <select id="quality" class="quality-select" title="播放音质" aria-label="播放音质">
-        <option value="mp3">流畅 MP3</option>
-        <option value="hq">高音质（原文件）</option>
-      </select>
+      <label class="quality-picker" for="quality">
+        <span class="quality-label">音质</span>
+        <span class="quality-control">
+          <select id="quality" class="quality-select" title="播放音质">
+            <option value="mp3">流畅 MP3</option>
+            <option value="hq">高音质（原文件）</option>
+          </select>
+          <svg class="quality-arrow" viewBox="0 0 12 8" aria-hidden="true">
+            <path d="M1 1.5L6 6.5L11 1.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </span>
+      </label>
       <button type="button" id="syncBtn" class="sync-btn">同步歌单</button>
     </header>
 
